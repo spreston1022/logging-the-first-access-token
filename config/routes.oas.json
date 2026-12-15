@@ -1,8 +1,17 @@
 {
   "openapi": "3.1.0",
-  "info": {
-    "version": "1.0.0",
-    "title": "My Zuplo API"
-  },
-  "paths": {}
+  "info": { "version": "1.0.0", "title": "MCP claims logging test" },
+  "paths": {
+    "/mcp": {
+      "post": {
+        "operationId": "test-mcp",
+        "summary": "Protected test route (echoes request.user)",
+        "x-zuplo-route": {
+          "corsPolicy": "none",
+          "handler": { "export": "default", "module": "$import(./modules/echo-user)" },
+          "policies": { "inbound": ["mcp-oauth-inbound", "log-user-claims"] }
+        }
+      }
+    }
+  }
 }

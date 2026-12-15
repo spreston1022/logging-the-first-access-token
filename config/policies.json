@@ -1,3 +1,33 @@
 {
-  "policies": []
+  "policies": [
+    {
+      "name": "mcp-oauth-inbound",
+      "policyType": "mcp-oauth-inbound",
+      "handler": {
+        "export": "McpOAuthInboundPolicy",
+        "module": "$import(@zuplo/runtime)",
+        "options": {
+          "oidc": {
+            "issuer": "http://127.0.0.1:9411",
+            "jwksUrl": "http://127.0.0.1:9411/jwks"
+          },
+          "browserLogin": {
+            "url": "http://127.0.0.1:9411/authorize",
+            "tokenUrl": "http://127.0.0.1:9411/token",
+            "clientId": "zuplo-gateway",
+            "clientSecret": "$env(MCP_OAUTH_CLIENT_SECRET)",
+            "scope": "openid profile email"
+          }
+        }
+      }
+    },
+    {
+      "name": "log-user-claims",
+      "policyType": "custom-code-inbound",
+      "handler": {
+        "export": "default",
+        "module": "$import(./modules/log-user-claims)"
+      }
+    }
+  ]
 }
