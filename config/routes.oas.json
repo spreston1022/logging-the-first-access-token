@@ -1,15 +1,58 @@
 {
   "openapi": "3.1.0",
-  "info": { "version": "1.0.0", "title": "MCP claims logging test" },
+  "info": {
+    "version": "1.0.0",
+    "title": "Akamai malware pre-scan test"
+  },
   "paths": {
-    "/mcp": {
-      "post": {
-        "operationId": "test-mcp",
-        "summary": "Protected test route (echoes request.user)",
+    "/files/{name}": {
+      "get": {
+        "operationId": "get-file",
+        "summary": "Fetch a file from the 3rd-party API; Akamai scans the response before it is returned",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "x-zuplo-route": {
           "corsPolicy": "none",
-          "handler": { "export": "default", "module": "$import(./modules/echo-user)" },
-          "policies": { "inbound": ["mcp-oauth-inbound", "log-user-claims"] }
+          "handler": {
+            "export": "default",
+            "module": "$import(./modules/get-file)"
+          },
+          "policies": {
+            "outbound": [
+              "akamai-malware-scan"
+            ]
+          }
+        }
+      }
+    },
+    "/mock-third-party/files/{name}": {
+      "get": {
+        "operationId": "mock-third-party",
+        "summary": "Stand-in for the 3rd-party API: clean.txt or eicar.txt",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-zuplo-route": {
+          "corsPolicy": "none",
+          "handler": {
+            "export": "default",
+            "module": "$import(./modules/mock-third-party)"
+          }
         }
       }
     }
