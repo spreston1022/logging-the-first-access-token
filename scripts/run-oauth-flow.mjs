@@ -47,6 +47,7 @@ for (let i = 0; i < 10; i++) {
 if (!code) throw new Error("no code");
 const tok = await (await req(meta.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
   body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier, resource }).toString() })).json();
-console.log("token response keys:", Object.keys(tok), "access_token segments:", String(tok.access_token).split(".").length);
+console.log("\n[client] gateway token response:", JSON.stringify(tok));
+console.log("[client] access_token is a JWT?", String(tok.access_token).split(".").length === 3);
 const mcp = await req(`${GW}/mcp`, { method: "POST", headers: { authorization: `Bearer ${tok.access_token}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) });
-console.log("/mcp body:", await mcp.text());
+console.log("[client] /mcp status:", mcp.status);

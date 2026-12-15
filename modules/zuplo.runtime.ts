@@ -15,41 +15,7 @@ export function runtimeInit(runtime: RuntimeExtensions) {
   // Docs: https://zuplo.com/docs/mcp-server/introduction
   //
   // Remove this plugin if you are not using the MCP Gateway features.
-  runtime.addPlugin(new McpGatewayPlugin({ basePath: "/" }));
-
-  // --- Experiment: can user code see the token-issuance moment? -------------
-  // Log every gateway OAuth action route and dump the /oauth/token response.
-  const isOAuthPath = (url: string) => { const p = new URL(url).pathname; return p.includes("/oauth") || p.startsWith("/mcp") || p.startsWith("/.well-known"); };
-
-  runtime.addPreRoutingHook(async (request) => {
-    if (isOAuthPath(request.url)) {
-      console.log(`[hook:preRouting] ${request.method} ${new URL(request.url).pathname}`);
-    }
-    return request;
-  });
-
-  runtime.addRequestHook((request, context) => {
-    if (isOAuthPath(request.url)) {
-      context.log.info({ hook: "onRequest", path: new URL(request.url).pathname, user: request.user ?? null });
-    }
-    return request;
-  });
-
-  runtime.addResponseSendingFinalHook(async (response, request, context) => {
-    const path = new URL(request.url).pathname;
-    if (!isOAuthPath(request.url)) return;
-    const entry: Record<string, unknown> = { hook: "onResponseSendingFinal", path, status: response.status, user: request.user ?? null };
-    if (path.endsWith("/oauth/token")) {
-      try {
-        const body = await response.clone().json();
-        entry.tokenResponse = { ...body, access_token: `${String(body.access_token).slice(0, 12)}...`, refresh_token: body.refresh_token ? "<redacted>" : undefined };
-        entry.accessTokenLooksLikeJwt = String(body.access_token).split(".").length === 3;
-      } catch (e) {
-        entry.bodyReadError = String(e);
-      }
-    }
-    context.log.info(entry);
-  });
+  runtime.addPlugin(new McpGatewayPlugin());
 
   // --- OpenTelemetry tracing (optional) ------------------------------------
   // Send traces to Zuplo's built-in tracing. This can also be configured to

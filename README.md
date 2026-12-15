@@ -3,70 +3,69 @@
 This is a Zuplo API that was created with
 [`create-zuplo-api`](https://zuplo.com/docs).
 
-## Experiment: logging IdP claims at token issuance (MCP OAuth policy)
+## Experiment: which IdP claims can we log with the MCP OAuth policy?
 
-**Question:** With `McpOAuthInboundPolicy`, where the gateway handles login with our IdP and issues its own token, can we log the user's claims when that token is issued?
+**Question:** With `McpOAuthInboundPolicy`, the gateway handles login with our IdP and issues its own token to MCP clients. Can we log the user's claims from the IdP's ID token (email, name, custom claims)?
 
-**Answer:** No. The gateway gets the claims from the IdP inside its own login code, and no policy or hook can reach them. Afterwards `request.user.data` keeps only the subject ID plus one merged roles/groups list; email, name and custom claims are dropped.
+**Answer:** Only some of them. The gateway reads the ID token internally and keeps just `sub` plus one merged roles/groups list. Everything else (email, name, custom claims) is dropped before any policy runs, so it can't be logged or used for access control.
+
+| ID token claim | Reaches `request.user`? |
+| --- | --- |
+| `sub` | Yes, as `request.user.sub` (`<issuer>\|<sub>`) |
+| `roles`, `role`, `groups`, `permissions`, `https://zuplo.com/roles` | Yes, merged into `request.user.data.roles` |
+| `email`, `name`, any custom claim | No, dropped by the gateway |
+
+### The story, in three log lines
+
+**1. The IdP issues an ID token with email and custom claims** (mock IdP terminal):
+
+```
+[idp] issuing id_token for sub=user-jane-001 with claims: {"email":"jane.doe@example.com","name":"Jane Doe","groups":["engineering","mcp-users"],"roles":["admin"],"tenant_id":"tenant-123","department":"platform"}
+```
+
+This ID token goes to the gateway only. The gateway calls the IdP itself, inside its built-in `/oauth/callback` route, so no policy or hook can see it.
+
+**2. The gateway gives the MCP client its own token, with no claims** (client terminal):
+
+```
+[client] gateway token response: {"access_token":"P_XIBhUTrxovDhr-JzmcIzZA5ALIfNjzFXhvhbPOC2Y","token_type":"Bearer","expires_in":900,"refresh_token":"...","scope":"mcp:tools","resource":"http://127.0.0.1:9000/mcp"}
+[client] access_token is a JWT? false
+```
+
+**3. Our policy on the MCP route logs what survived** (gateway terminal, from `modules/log-user-claims.ts`):
+
+```
+[POST /mcp] {"event":"mcp_identity_claims","canLog":{"sub":"http://127.0.0.1:9411|user-jane-001","rolesAndGroups":["admin","engineering","mcp-users"]},"cannotLog":{"email":"NOT AVAILABLE (dropped by gateway)","name":"NOT AVAILABLE (dropped by gateway)","tenant_id":"NOT AVAILABLE (dropped by gateway)","department":"NOT AVAILABLE (dropped by gateway)"}}
+```
+
+`rolesAndGroups` holds `admin` (from `roles`) and `engineering`, `mcp-users` (from `groups`). For RBAC on groups, set `accessControl.groupClaim: "roles"`, because there's no separate `groups` field.
 
 ### What's in this repo
 
-- `scripts/mock-idp.mjs`: local OIDC IdP (port 9411) that issues signed ID tokens with custom claims (email, groups, roles, tenant_id).
-- `scripts/run-oauth-flow.mjs`: drives the MCP client's side of the login (register, authorize, IdP, callback, token, `/mcp`).
-- `modules/zuplo.runtime.ts`: hooks that log every `/oauth*`, `/.well-known*` and `/mcp` request and dump the `/oauth/token` response.
-- `modules/log-user-claims.ts`: policy that logs `request.user` on the protected `/mcp` route.
+- `scripts/mock-idp.mjs`: local OIDC IdP (port 9411) that issues signed ID tokens with email, groups, roles and custom claims.
+- `scripts/run-oauth-flow.mjs`: plays the MCP client: registers, logs in through the IdP, gets the gateway token, calls `/mcp`.
+- `config/policies.json`: the MCP OAuth policy pointed at the mock IdP, plus the logging policy.
+- `modules/log-user-claims.ts`: the policy that logs what can and can't be logged.
 
 ### Run it
 
-```bash
-cp .env.example .env
-node scripts/mock-idp.mjs     # terminal 1
-npm run dev                   # terminal 2
-```
-
-Then, in a third terminal:
-
-```bash
-# Hooks fire on normal routes:
-curl -X POST http://127.0.0.1:9000/mcp
-# OAuth token route (look for "hook":"onRequest" / "onResponseSendingFinal" in the gateway logs):
-curl -X POST http://127.0.0.1:9000/oauth/token -d grant_type=authorization_code
-```
-
-`zuplo.runtime.ts` sets `new McpGatewayPlugin({ basePath: "/" })`, which mounts the OAuth routes at `/oauth/*` so the hooks run on them. Remove the option to see the default (`/__zuplo/oauth/*`), where the hooks never fire.
-
-The token response has no claims: only an opaque access token, expiry, scope and a refresh token.
-
-### Full login
-
-The gateway keeps OAuth state in a Zuplo storage bucket, so link the repo to a Zuplo project first:
+The gateway keeps OAuth state in a Zuplo storage bucket, so link the repo to a Zuplo project once:
 
 ```bash
 npx zuplo login
 npx zuplo link --account <account> --project logging-the-first-access-token --environment <deployment-name>
+cp .env.example .env
 ```
 
-`.env.example` sets `__TEST_ONLY_MCP_GATEWAY_ALLOW_HTTP_LOOPBACK_IDP=1`, a test-only runtime flag that lets the gateway call the loopback mock IdP. Without it the gateway requires a public https IdP. It only relaxes that host check.
+`.env.example` sets `__TEST_ONLY_MCP_GATEWAY_ALLOW_HTTP_LOOPBACK_IDP=1`, a test-only runtime flag that lets the gateway call the local mock IdP (normally it requires a public https IdP). It only relaxes that host check.
 
-Then, with the mock IdP and `npm run dev` running:
+Then, in three terminals:
 
 ```bash
-node scripts/run-oauth-flow.mjs
+node scripts/mock-idp.mjs          # 1. IdP: prints the claims it issues
+npm run dev                        # 2. Gateway: prints the mcp_identity_claims line
+node scripts/run-oauth-flow.mjs    # 3. Client: prints the gateway token
 ```
-
-What the logs show:
-
-```
-[idp] issuing id_token for sub=user-jane-001 with claims: {"email":"jane.doe@example.com","name":"Jane Doe","groups":["engineering","mcp-users"],"roles":["admin"],"tenant_id":"tenant-123","department":"platform"}
-
-[POST /oauth/token] {"hook":"onResponseSendingFinal","status":200,"tokenResponse":{"access_token":"lCNBLwq4bJLO...","token_type":"Bearer","expires_in":900,"refresh_token":"<redacted>","scope":"mcp:tools","resource":"..."},"accessTokenLooksLikeJwt":false}
-
-[POST /mcp] {"event":"id_token_claims_on_request_user","sub":"http://127.0.0.1:9411|user-jane-001","claimsOnRequestUser":{"email":"MISSING","name":"MISSING","groups":"MISSING","roles":["admin","engineering","mcp-users"],"tenant_id":"MISSING","department":"MISSING"}}
-```
-
-- The IdP issues an ID token with `email` and custom claims (`tenant_id`, `department`).
-- The `/oauth/token` response the hook sees has no claims, only an opaque access token.
-- On the first MCP request, `request.user` has `sub` and `roles` (the IdP's `roles` and `groups` merged). `email`, `name` and the custom claims are missing.
 
 ## Getting Started
 
