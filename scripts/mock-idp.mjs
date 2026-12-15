@@ -33,7 +33,7 @@ const server = http.createServer(async (req, res) => {
     const entry = codes.get(p.get("code"));
     if (!entry) return json(res, { error: "invalid_grant" }, 400);
     codes.delete(p.get("code"));
-    const idToken = await new SignJWT({
+    const claims = {
       nonce: entry.nonce ?? undefined,
       email: "jane.doe@example.com",
       name: "Jane Doe",
@@ -41,7 +41,9 @@ const server = http.createServer(async (req, res) => {
       roles: ["admin"],
       tenant_id: "tenant-123",
       department: "platform",
-    })
+    };
+    console.log("[idp] issuing id_token for sub=user-jane-001 with claims:", JSON.stringify({ ...claims, nonce: undefined }));
+    const idToken = await new SignJWT(claims)
       .setProtectedHeader({ alg: "RS256", kid: "test-key" })
       .setIssuer(ISSUER)
       .setSubject("user-jane-001")

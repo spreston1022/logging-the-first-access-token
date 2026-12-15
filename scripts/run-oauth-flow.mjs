@@ -15,13 +15,15 @@ async function req(url, init = {}) {
   return res;
 }
 
-const reg = await (await req(`${GW}/__zuplo/oauth/register`, { method: "POST", headers: { "content-type": "application/json" },
+// Discover the gateway's OAuth endpoints (works with any McpGatewayPlugin basePath).
+const meta = await (await fetch(`${GW}/.well-known/oauth-authorization-server`)).json();
+const reg = await (await req(meta.registration_endpoint, { method: "POST", headers: { "content-type": "application/json" },
   body: JSON.stringify({ client_name: "claims-test", redirect_uris: [REDIRECT], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }) })).json();
 const clientId = reg.client_id;
 const verifier = b64u(crypto.randomBytes(32));
 const challenge = b64u(crypto.createHash("sha256").update(verifier).digest());
 const resource = `${GW}/mcp`;
-const auth = new URL(`${GW}/__zuplo/oauth/authorize`);
+const auth = new URL(meta.authorization_endpoint);
 Object.entries({ response_type: "code", client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", state: "xyz", scope: "mcp:tools", resource }).forEach(([k, v]) => auth.searchParams.set(k, v));
 
 let url = auth.toString(), res, code;
@@ -43,7 +45,7 @@ for (let i = 0; i < 10; i++) {
   url = new URL(l2, url).toString();
 }
 if (!code) throw new Error("no code");
-const tok = await (await req(`${GW}/__zuplo/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+const tok = await (await req(meta.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
   body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier, resource }).toString() })).json();
 console.log("token response keys:", Object.keys(tok), "access_token segments:", String(tok.access_token).split(".").length);
 const mcp = await req(`${GW}/mcp`, { method: "POST", headers: { authorization: `Bearer ${tok.access_token}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) });

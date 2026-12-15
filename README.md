@@ -39,7 +39,34 @@ The token response has no claims: only an opaque access token, expiry, scope and
 
 ### Full login
 
-`node scripts/run-oauth-flow.mjs` runs the whole login, but the gateway's OAuth storage needs `ZUPLO_SERVICE_BUCKET_ID`. Run `npx zuplo login` and `npx zuplo link` against a Zuplo project first; without it, `/oauth/register` returns 500.
+The gateway keeps OAuth state in a Zuplo storage bucket, so link the repo to a Zuplo project first:
+
+```bash
+npx zuplo login
+npx zuplo link --account <account> --project logging-the-first-access-token --environment <deployment-name>
+```
+
+`.env.example` sets `__TEST_ONLY_MCP_GATEWAY_ALLOW_HTTP_LOOPBACK_IDP=1`, a test-only runtime flag that lets the gateway call the loopback mock IdP. Without it the gateway requires a public https IdP. It only relaxes that host check.
+
+Then, with the mock IdP and `npm run dev` running:
+
+```bash
+node scripts/run-oauth-flow.mjs
+```
+
+What the logs show:
+
+```
+[idp] issuing id_token for sub=user-jane-001 with claims: {"email":"jane.doe@example.com","name":"Jane Doe","groups":["engineering","mcp-users"],"roles":["admin"],"tenant_id":"tenant-123","department":"platform"}
+
+[POST /oauth/token] {"hook":"onResponseSendingFinal","status":200,"tokenResponse":{"access_token":"lCNBLwq4bJLO...","token_type":"Bearer","expires_in":900,"refresh_token":"<redacted>","scope":"mcp:tools","resource":"..."},"accessTokenLooksLikeJwt":false}
+
+[POST /mcp] {"event":"id_token_claims_on_request_user","sub":"http://127.0.0.1:9411|user-jane-001","claimsOnRequestUser":{"email":"MISSING","name":"MISSING","groups":"MISSING","roles":["admin","engineering","mcp-users"],"tenant_id":"MISSING","department":"MISSING"}}
+```
+
+- The IdP issues an ID token with `email` and custom claims (`tenant_id`, `department`).
+- The `/oauth/token` response the hook sees has no claims, only an opaque access token.
+- On the first MCP request, `request.user` has `sub` and `roles` (the IdP's `roles` and `groups` merged). `email`, `name` and the custom claims are missing.
 
 ## Getting Started
 
